@@ -1,7 +1,59 @@
 import { cookies } from "next/headers";
-import { getPoll, getSession, savePollResponse } from "@/lib/edie-store";
+import {
+  getPoll,
+  getPollResponse,
+  getSession,
+  savePollResponse,
+} from "@/lib/edie-store";
 import { studentConsentCookieName } from "@/lib/student-consent-cookie";
 import { requireParticipantAdmission } from "@/lib/participant-admission";
+
+const NO_STORE = { "Cache-Control": "no-store" } as const;
+
+/** A participant's own saved selection. Fetched once per poll, not every refresh. */
+export async function GET(
+  request: Request,
+  ctx: RouteContext<"/api/polls/[id]/response">,
+) {
+  const { id } = await ctx.params;
+  const participantId =
+    new URL(request.url).searchParams.get("participantId") ?? "";
+
+  if (!participantId) {
+    return Response.json(
+      { error: "A valid participant identifier is required." },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
+  const poll = await getPoll(id);
+
+  if (!poll) {
+    return Response.json(
+      { error: "Poll not found." },
+      { status: 404, headers: NO_STORE },
+    );
+  }
+
+  try {
+    const response = await getPollResponse(poll.id, participantId);
+
+    return Response.json(
+      { optionIds: response?.optionIds ?? [] },
+      { headers: NO_STORE },
+    );
+  } catch (error) {
+    return Response.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "A valid participant identifier is required.",
+      },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+}
 
 export async function PUT(
   request: Request,

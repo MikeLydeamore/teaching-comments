@@ -21,6 +21,9 @@ vi.mock("@/lib/participant-admission", () => ({
   admitParticipant: admitParticipantMock,
 }));
 
+// No path aliases under Vitest, so load the real helper through a relative path.
+vi.mock("@/lib/student-session-state", () => import("../../../../../lib/student-session-state"));
+
 import { GET } from "./route";
 
 const session = {
@@ -126,5 +129,28 @@ describe("student session route", () => {
       session: { isOpen: true },
     });
     expect(getActivePollMock).not.toHaveBeenCalled();
+  });
+
+  it("still merges the participant's poll selection for tabs open during a deploy", async () => {
+    getActivePollMock.mockResolvedValue({
+      id: "poll-1",
+      correctOptionIds: ["b"],
+      endsAt: new Date(Date.now() + 60_000).toISOString(),
+      solutionRevealed: false,
+      votingEndedAt: null,
+    });
+    getPollResponseMock.mockResolvedValue({ optionIds: ["a"] });
+
+    const response = await GET(
+      new Request(
+        "https://example.test/api/sessions/room-1/student?participantId=participant_123",
+      ),
+      context as never,
+    );
+
+    await expect(response.json()).resolves.toMatchObject({
+      activePoll: { id: "poll-1", correctOptionIds: [], selectedOptionIds: ["a"] },
+    });
+    expect(getPollResponseMock).toHaveBeenCalledWith("poll-1", "participant_123");
   });
 });

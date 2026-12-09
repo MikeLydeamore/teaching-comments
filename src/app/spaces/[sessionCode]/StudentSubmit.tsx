@@ -19,9 +19,16 @@ import { SubmissionMarkdown } from "@/components/SubmissionMarkdown";
 import { SubmissionMarkdownEditor } from "@/components/SubmissionMarkdownEditor";
 import { getOrCreatePollParticipantId } from "@/lib/poll-participant";
 import { isMarkdownSubmitShortcut } from "@/lib/submission-markdown-editor";
-import { studentPresenceHeartbeatIsDue } from "@/lib/student-presence";
+import {
+  studentPresenceHeartbeatIsDue,
+  studentStateRefreshDelayMs,
+} from "@/lib/student-presence";
 import { SESSION_CAPACITY_ERROR_CODE } from "@/lib/participant-capacity";
 import type { DrawingData, GifData, ParticipantPoll } from "@/lib/edie-store";
+import type {
+  SharedParticipantPoll,
+  StudentSessionState,
+} from "@/lib/student-session-state";
 
 type StudentSubmitProps = {
   initialStudentName: string;
@@ -101,8 +108,11 @@ export function StudentSubmit({
   const [admissionStatus, setAdmissionStatus] = useState<
     "checking" | "admitted" | "full"
   >("checking");
+  const admissionStatusRef = useRef(admissionStatus);
   const [isCheckingCapacity, setIsCheckingCapacity] = useState(false);
-  const [activePoll, setActivePoll] = useState<ParticipantPoll | null>(null);
+  const [activePoll, setActivePoll] = useState<SharedParticipantPoll | null>(null);
+  const [pollSelection, setPollSelection] = useState<{ pollId: string; optionIds: string[] } | null>(null);
+  const selectionPollIdRef = useRef<string | null>(null);
   const [text, setText] = useState("");
   const [drawingData, setDrawingData] = useState<DrawingData | null>(null);
   const [gifData, setGifData] = useState<GifData | null>(null);
@@ -129,41 +139,7 @@ export function StudentSubmit({
   const hasSubmissionContent =
     activeText.trim().length >= 1 || activeDrawingData !== null || activeGifData !== null || activeImage !== null;
 
-  const refreshSession = useCallback(async () => {
-    const query = new URLSearchParams();
-
-    if (pollParticipantId) {
-      query.set("participantId", pollParticipantId);
-
-      const currentTime = Date.now();
-      if (document.visibilityState === "visible" && (
-        admissionStatus !== "admitted" ||
-        studentPresenceHeartbeatIsDue(lastPresenceHeartbeatAtRef.current, currentTime)
-      )) {
-        query.set("presence", "1");
-      }
-    }
-
-    const queryString = query.toString();
-    if (admissionStatus !== "admitted") setIsCheckingCapacity(true);
-    const response = await fetch(
-      `/api/sessions/${sessionId}/student${queryString ? `?${queryString}` : ""}`,
-    ).catch(() => null);
-    setIsCheckingCapacity(false);
-
-    if (!response?.ok) {
-      return;
-    }
-
-    const payload = await response.json();
-    if (payload.admission?.status === "full") {
-      setAdmissionStatus("full");
-      return;
-    }
-    if (payload.admission?.status === "admitted") {
-      lastPresenceHeartbeatAtRef.current = Date.now();
-      setAdmissionStatus("admitted");
-    }
+  const applySessionState = useCallback((payload: Partial<StudentSessionState>) => {
     const nextPrompt = payload.session?.prompt;
     const nextIsOpen = payload.session?.isOpen;
     const nextTimerEndsAt = payload.session?.timerEndsAt;
@@ -199,25 +175,112 @@ export function StudentSubmit({
     if (typeof nextDrawingInputEnabled === "boolean") setDrawingInputEnabled(nextDrawingInputEnabled);
     if (typeof nextImageInputEnabled === "boolean") setImageInputEnabled(nextImageInputEnabled);
     if (typeof nextImageEmbedsEnabled === "boolean") setImageEmbedsEnabled(nextImageEmbedsEnabled);
-  }, [admissionStatus, pollParticipantId, sessionId]);
+  }, []);
+
+  /** Loads this participant's saved selection once per poll, not on every refresh. */
+  const loadPollSelection = useCallback(async (pollId: string | null) => {
+    if (pollId === null) {
+      selectionPollIdRef.current = null;
+      setPollSelection(null);
+      return;
+    }
+    if (!pollParticipantId || selectionPollIdRef.current === pollId) return;
+
+    selectionPollIdRef.current = pollId;
+    const query = new URLSearchParams({ participantId: pollParticipantId });
+    const response = await fetch(`/api/polls/${pollId}/response?${query}`, {
+      cache: "no-store",
+    }).catch(() => null);
+    if (selectionPollIdRef.current !== pollId) return;
+    if (!response) {
+      // Network failure: hold the overlay back and retry on the next refresh.
+      selectionPollIdRef.current = null;
+      return;
+    }
+    const payload = response.ok ? await response.json().catch(() => null) : null;
+    if (selectionPollIdRef.current !== pollId) return;
+    setPollSelection({
+      pollId,
+      optionIds: Array.isArray(payload?.optionIds) ? payload.optionIds.map(String) : [],
+    });
+  }, [pollParticipantId]);
+
+  /** Shared session state, cached briefly at the CDN. */
+  const refreshState = useCallback(async () => {
+    const response = await fetch(`/api/sessions/${sessionId}/student/state`).catch(() => null);
+
+    if (!response?.ok) {
+      return;
+    }
+
+    const payload = (await response.json().catch(() => null)) as StudentSessionState | null;
+    if (!payload) return;
+    applySessionState(payload);
+    void loadPollSelection(payload.activePoll?.id ?? null);
+  }, [applySessionState, loadPollSelection, sessionId]);
+
+  /** Reserves (or keeps) this participant's place in the session. */
+  const sendPresence = useCallback(async () => {
+    if (!pollParticipantId) return;
+
+    if (admissionStatusRef.current !== "admitted") setIsCheckingCapacity(true);
+    const response = await fetch(`/api/sessions/${sessionId}/student/presence`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participantId: pollParticipantId }),
+      cache: "no-store",
+    }).catch(() => null);
+    setIsCheckingCapacity(false);
+
+    if (!response?.ok) {
+      return;
+    }
+
+    const payload = await response.json().catch(() => null);
+    if (payload?.admission?.status === "full") {
+      setAdmissionStatus("full");
+      return;
+    }
+    if (payload?.admission?.status === "admitted") {
+      lastPresenceHeartbeatAtRef.current = Date.now();
+      setAdmissionStatus("admitted");
+    }
+  }, [pollParticipantId, sessionId]);
 
   useEffect(() => {
-    const firstRefresh = window.setTimeout(() => {
-      void refreshSession();
-    }, 0);
+    admissionStatusRef.current = admissionStatus;
+  }, [admissionStatus]);
+
+  // Until admitted, keep retrying presence on the fast timer. Once admitted,
+  // poll the shared state on the fast timer and send presence on its own,
+  // slower heartbeat. Nothing is sent while the tab is hidden.
+  const isAdmitted = admissionStatus === "admitted";
+
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!isAdmitted) {
+        void sendPresence();
+        return;
+      }
+      void refreshState();
+      if (studentPresenceHeartbeatIsDue(lastPresenceHeartbeatAtRef.current, Date.now())) {
+        void sendPresence();
+      }
+    };
+
+    const firstRefresh = window.setTimeout(tick, 0);
     let timer: number | undefined;
     const scheduleRefresh = () => {
       timer = window.setTimeout(() => {
-        if (document.visibilityState === "visible") void refreshSession();
+        tick();
         scheduleRefresh();
-      }, 2500 + Math.floor(Math.random() * 1000));
+      }, studentStateRefreshDelayMs());
     };
     scheduleRefresh();
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void refreshSession();
-      }
+      if (document.visibilityState === "visible") tick();
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
@@ -226,7 +289,15 @@ export function StudentSubmit({
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [refreshSession]);
+  }, [isAdmitted, refreshState, sendPresence]);
+
+  const participantPoll = useMemo<ParticipantPoll | null>(
+    () =>
+      activePoll && pollSelection?.pollId === activePoll.id
+        ? { ...activePoll, selectedOptionIds: pollSelection.optionIds }
+        : null,
+    [activePoll, pollSelection],
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -320,7 +391,7 @@ export function StudentSubmit({
           <button
             className="mt-5 inline-flex h-10 items-center rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-teal-500 hover:text-teal-800 disabled:cursor-wait disabled:opacity-60"
             disabled={isCheckingCapacity}
-            onClick={() => void refreshSession()}
+            onClick={() => void sendPresence()}
             type="button"
           >
             {isCheckingCapacity ? "Checking…" : "Try again"}
@@ -351,12 +422,12 @@ export function StudentSubmit({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-6xl px-5 py-8">
-      {activePoll && pollParticipantId ? (
+      {participantPoll && pollParticipantId ? (
         <ParticipantPollOverlay
-          key={activePoll.id}
+          key={participantPoll.id}
           onCapacityReached={() => setAdmissionStatus("full")}
           participantId={pollParticipantId}
-          poll={activePoll}
+          poll={participantPoll}
         />
       ) : null}
       <div className="mb-5 flex items-center justify-between gap-4">

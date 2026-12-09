@@ -1,11 +1,10 @@
-import {
-  getActivePoll,
-  getPollResponse,
-  getSession,
-  type ParticipantPoll,
-} from "@/lib/edie-store";
+import { getPollResponse, getSession } from "@/lib/edie-store";
 import { admitParticipant } from "@/lib/participant-admission";
+import { buildStudentSessionState } from "@/lib/student-session-state";
 
+// TODO: remove after 2027-01-31. Superseded by `./state` (shared, CDN-cached),
+// `./presence` and `GET /api/polls/[id]/response`. Kept so student tabs that
+// were open during the deploy keep working until they reload.
 export async function GET(
   request: Request,
   ctx: RouteContext<"/api/sessions/[sessionCode]/student">,
@@ -39,53 +38,17 @@ export async function GET(
     }
   }
 
-  const poll = await getActivePoll(sessionCode).catch(() => null);
-  const availablePoll = session.isOpen ? poll : null;
-  const participantPoll = availablePoll
-    ? {
-        ...availablePoll,
-        solutionRevealed:
-          availablePoll.solutionRevealed ||
-          availablePoll.votingEndedAt !== null ||
-          new Date(availablePoll.endsAt).getTime() <= Date.now(),
-        correctOptionIds:
-          availablePoll.solutionRevealed ||
-          availablePoll.votingEndedAt !== null ||
-          new Date(availablePoll.endsAt).getTime() <= Date.now()
-            ? availablePoll.correctOptionIds
-            : [],
-      }
-    : null;
-  let activePoll: ParticipantPoll | null = participantPoll
-    ? { ...participantPoll, selectedOptionIds: [] }
-    : null;
+  const state = await buildStudentSessionState(sessionCode, session);
+  let selectedOptionIds: string[] = [];
 
-  if (participantPoll && participantId) {
-    try {
-      const response = await getPollResponse(participantPoll.id, participantId);
-      activePoll = {
-        ...participantPoll,
-        selectedOptionIds: response?.optionIds ?? [],
-      };
-    } catch {
-      activePoll = { ...participantPoll, selectedOptionIds: [] };
-    }
+  if (state.activePoll && participantId) {
+    const response = await getPollResponse(state.activePoll.id, participantId).catch(() => null);
+    selectedOptionIds = response?.optionIds ?? [];
   }
 
   return Response.json({
-    activePoll,
+    activePoll: state.activePoll ? { ...state.activePoll, selectedOptionIds } : null,
     admission,
-    session: {
-      code: session.code,
-      isOpen: session.isOpen,
-      prompt: session.prompt,
-      textInputEnabled: session.textInputEnabled,
-      gifInputEnabled: session.gifInputEnabled,
-      drawingInputEnabled: session.drawingInputEnabled,
-      imageInputEnabled: session.imageInputEnabled,
-      imageEmbedsEnabled: session.imageEmbedsEnabled,
-      timerDurationSeconds: session.timerDurationSeconds,
-      timerEndsAt: session.timerEndsAt,
-    },
+    session: state.session,
   });
 }
