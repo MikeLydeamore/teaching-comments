@@ -7,7 +7,7 @@ text, drawings, GIFs, or images.
 
 ## What it includes
 
-- Google and GitHub sign-in for teachers, with no password accounts
+- Google, GitHub, and Microsoft sign-in for teachers, with no password accounts
 - Hosted spaces shared with owners and editors
 - Anonymous student access through a join code or QR code
 - Live prompts, countdown timers, polls, and group questions
@@ -21,7 +21,7 @@ text, drawings, GIFs, or images.
 - npm
 - Docker, or another PostgreSQL server, for local teacher authentication
 - A PostgreSQL database and `psql` client for a production deployment
-- At least one Google or GitHub OAuth application for teacher sign-in
+- At least one Google, GitHub, or Microsoft OAuth application for teacher sign-in
 
 ## Local development
 
@@ -41,12 +41,13 @@ docker exec -i edie-auth-postgres psql -U edie -d edie_auth \
   < database/auth-schema.sql
 ```
 
-Add either Google or GitHub credentials to `.env.local`. Configure the OAuth
+Add Google, GitHub, or Microsoft credentials to `.env.local`. Configure the OAuth
 application with the matching local callback URL:
 
 ```text
 http://localhost:3000/api/auth/callback/google
 http://localhost:3000/api/auth/callback/github
+http://localhost:3000/api/auth/callback/microsoft
 ```
 
 Only the provider you enable needs a callback URL. Then start Ed.ie:
@@ -101,7 +102,7 @@ give the application connection read/write access to the four auth tables.
 
 ### 2. Configure OAuth
 
-Create a Google or GitHub OAuth application and register the production
+Create a Google, GitHub, or Microsoft OAuth application and register the production
 callback URL for each enabled provider:
 
 ```text
@@ -252,8 +253,12 @@ type-check command; see its README for details.
 - `/host/<space>` — hosted-space dashboard
 - `/host/<space>/<session>` — live session dashboard
 - `/host/<space>/settings` — owner-only access management
+- `/host/organization` — plan, quota, and organisation seat management
+- `/host/profile` — teacher username and profile
+- `/host/invitations` — pending hosted-space invitations
 - `/admin/spaces` — administration gated by `ADMIN_EMAILS`
+- `/help` — help centre, rendered from `content/help/`
 - `/privacy` — student privacy notice
 
-Teachers must sign in and have a space membership. Owners can manage members;
+Teachers must sign in, choose a username, and have a space membership. Owners can manage members;
 editors can run sessions and moderate responses. Students do not need accounts.
