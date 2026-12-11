@@ -1,3 +1,5 @@
+<a href="https://buymeacoffee.com/edieapp"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="40"></a>
+
 # Ed.ie
 
 Ed.ie is a live classroom engagement app. Teachers can open sessions, set
@@ -5,8 +7,6 @@ prompts, run polls, collect questions, and review responses as they arrive.
 Students join anonymously with a space and session code and can respond with
 text, drawings, GIFs, or images.
 
-If Ed.ie is useful in your classes, you can support its development and
-hosting at [Buy Me a Coffee](https://buymeacoffee.com/edieapp).
 
 ## What it includes
 
