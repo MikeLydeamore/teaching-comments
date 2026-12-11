@@ -10,7 +10,8 @@
     "test": "vitest run src",
     "reconcile-images": "node tools/reconcile-images.mjs",
     "migrate-organizations": "node tools/migrate-organizations.mjs",
-    "load-test-students": "node tools/load-test-students.mjs"
+    "load-test-students": "node tools/load-test-students.mjs",
+    "record-demo": "node tools/record-demo.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

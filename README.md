@@ -5,6 +5,9 @@ prompts, run polls, collect questions, and review responses as they arrive.
 Students join anonymously with a space and session code and can respond with
 text, drawings, GIFs, or images.
 
+If Ed.ie is useful in your classes, you can support its development and
+hosting at [Buy Me a Coffee](https://buymeacoffee.com/edieapp).
+
 ## What it includes
 
 - Google, GitHub, and Microsoft sign-in for teachers, with no password accounts
@@ -244,6 +247,25 @@ npm test
 
 The private image worker is a separate npm project with its own tests and
 type-check command; see its README for details.
+
+## Promo recordings
+
+`npm run record-demo` records a promotional reel and one clip per feature
+(joining, live responses, polls, questions and timer, themes). Each clip shows
+a teacher's browser beside three students' phones, all running the real app,
+with captions and a presenter cursor.
+
+It runs a private copy of the app from `.demo/app` on port 3107, so it never
+touches your dev server or `.data/`. It needs the docker compose Postgres up;
+it creates an `edie_demo_auth` database there and starts a throwaway
+`edie-demo-redis` container. Output goes to `.demo/out/`:
+
+- With `ffmpeg` installed (or `FFMPEG=/path/to/ffmpeg`): MP4 clips and GIFs.
+- Otherwise: WebM clips. Install ffmpeg later and run
+  `npm run record-demo -- --export-only` to convert the last capture.
+
+Pass `--host your.domain` to show your real domain in the QR popout and the
+browser bar. On-screen copy lives in `COPY` in `tools/demo/scenes.mjs`.
 
 ## Main routes
 

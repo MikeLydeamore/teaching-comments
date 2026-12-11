@@ -58,3 +58,11 @@ database/grants-auth-tables.sql
 setup-oauth.md
 database/grants-auth-tables.sql
 docs/
+
+# Promo recording workspace and output (tools/record-demo.mjs)
+/.demo/
+
+# Buy Me a Coffee profile assets (kept local)
+/branding/
+
+tools/

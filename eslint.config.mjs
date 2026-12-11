@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Promo recording workspace (tools/record-demo.mjs).
+    ".demo/**",
   ]),
 ]);
 
